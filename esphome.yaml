@@ -1,0 +1,296 @@
+esphome:
+  name: esp-thiago
+  friendly_name: Esp Thiago
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+# Enable logging
+logger:
+
+# Enable Home Assistant API
+api:
+  encryption:
+    key: "0GcbJe0XatchTn2zxh4a+AK55t1A/BCEo6UaHtLGWzU="
+
+ota:
+  - platform: esphome
+    password: "0073be2d720e8898f4468011d1146a3d"
+
+wifi:
+  ssid: "EurecaTech"
+  password: "T0p1nf0r!"
+
+  manual_ip:
+    static_ip: 192.168.1.26
+    gateway: 192.168.1.1
+    subnet: 255.255.255.0
+  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  ap:
+    ssid: "SIQUEIRA"
+    password: "D12345678T"
+
+captive_portal:
+
+# Componentes do sensor DHT22
+sensor:
+  - platform: dht
+    pin: 13
+    temperature:
+      name: "Temperatura Grow"
+      id: temperatura_ambiente
+    humidity:
+      name: "Umidade Grow"
+      id: umidade_ambiente
+    update_interval: 3s
+
+  - platform: dht
+    pin: 33
+    temperature:
+      name: "Temperatura Cogumelo"
+      id: temperatura_ambiente_cogu
+    humidity:
+      name: "Umidade Cogumelo"
+      id: umidade_ambiente_cogu
+    update_interval: 3s
+
+# Sensor template para o VPD Mínimo Ideal
+  - platform: template
+    name: "VPD Mínimo"
+    id: vpd_ideal_minimo
+    unit_of_measurement: "kPa"
+    icon: "mdi:gauge-low"
+    accuracy_decimals: 2
+    lambda: |-
+      std::string estagio = id(estagio_planta).state;
+      if (estagio == "Propagação/Vegetação Inicial") {
+        return 0.42;
+      } else if (estagio == "Vegetação Tardia/Início Floração") {
+        return 0.64;
+      } else if (estagio == "Floração Intermediária/Final") {
+        return 0.95;
+      }
+      return NAN;
+
+# Sensor template para o VPD Máximo Ideal
+  - platform: template
+    name: "VPD Máximo"
+    id: vpd_ideal_maximo
+    unit_of_measurement: "kPa"
+    icon: "mdi:gauge-high"
+    accuracy_decimals: 2
+    lambda: |-
+      std::string estagio = id(estagio_planta).state;
+      if (estagio == "Propagação/Vegetação Inicial") {
+        return 0.73;
+      } else if (estagio == "Vegetação Tardia/Início Floração") {
+        return 1.06;
+      } else if (estagio == "Floração Intermediária/Final") {
+        return 1.37;
+      }
+      return NAN;
+
+# Sensor template para calcular o VPD
+  - platform: template
+    name: "VPD do Ambiente"
+    id: vpd_do_ambiente
+    unit_of_measurement: "kPa"
+    icon: "mdi:water-percent"
+    accuracy_decimals: 2
+    update_interval: 3s
+    lambda: |-
+      float temp_ambiente = id(temperatura_ambiente).state;
+      float umi_ambiente = id(umidade_ambiente).state;
+
+      if (std::isnan(temp_ambiente) || std::isnan(umi_ambiente)) {
+        return NAN;
+      }
+
+      // Cálculo do VPD em kPa
+      float svp_pascals = 610.78 * exp((temp_ambiente / (temp_ambiente + 238.3)) * 17.2694);
+      float vpd_pascals = ((100.0 - umi_ambiente) / 100.0) * svp_pascals;
+      float vpd_kpa = vpd_pascals / 1000.0;
+      return vpd_kpa;
+
+  - platform: template
+    name: "Status Numérico do VPD"
+    id: status_numerico_vpd
+    icon: "mdi:check-circle-outline"
+    entity_category: diagnostic
+    lambda: |-
+      float vpd_atual = id(vpd_do_ambiente).state;
+      float vpd_min = id(vpd_ideal_minimo).state;
+      float vpd_max = id(vpd_ideal_maximo).state;
+      if (std::isnan(vpd_atual) || std::isnan(vpd_min) || std::isnan(vpd_max)) {
+        return -1;
+      }
+      if (vpd_atual < vpd_min) {
+        return 0;
+      } else if (vpd_atual > vpd_max) {
+        return 2;
+      } else {
+        return 1;
+      }
+
+
+
+
+
+# Define a umidade ideal mínima para o estágio selecionado.
+  - platform: template
+    name: "Umidade Ideal Mínima"
+    id: umidade_ideal_minima
+    unit_of_measurement: "%"
+    icon: "mdi:water-percent"
+    accuracy_decimals: 1
+    lambda: |-
+      std::string estagio = id(estagio_cogumelo).state;
+      if (estagio == "Incubação") {
+        return 70.0;
+      } else if (estagio == "Formação de Primórdios") {
+        return 90.0;
+      } else if (estagio == "Frutificação") {
+        return 80.0;
+      }
+      return NAN;
+
+# Define a umidade ideal máxima para o estágio selecionado.
+  - platform: template
+    name: "Umidade Ideal Máxima"
+    id: umidade_ideal_maxima
+    unit_of_measurement: "%"
+    icon: "mdi:water-percent"
+    accuracy_decimals: 1
+    lambda: |-
+      std::string estagio = id(estagio_cogumelo).state;
+      if (estagio == "Incubação") {
+        return 75.0;
+      } else if (estagio == "Formação de Primórdios") {
+        return 95.0;
+      } else if (estagio == "Frutificação") {
+        return 90.0;
+      }
+      return NAN;
+
+# Status numérico da umidade
+  - platform: template
+    name: "Status Numérico da Umidade"
+    id: status_numerico_umidade
+    icon: "mdi:water-check"
+    entity_category: diagnostic
+    lambda: |-
+      float umi_atual = id(umidade_ambiente).state;
+      float umi_min = id(umidade_ideal_minima).state;
+      float umi_max = id(umidade_ideal_maxima).state;
+      if (std::isnan(umi_atual) || std::isnan(umi_min) || std::isnan(umi_max)) {
+        return -1;
+      }
+      if (umi_atual < umi_min) {
+        return 0;
+      } else if (umi_atual > umi_max) {
+        return 2;
+      } else {
+        return 1;
+      }
+
+# Seletor de estágio da planta
+select:
+  - platform: template
+    name: "Estágio da Planta"
+    id: estagio_planta
+    options:
+      - "Propagação/Vegetação Inicial"
+      - "Vegetação Tardia/Início Floração"
+      - "Floração Intermediária/Final"
+    set_action:
+      then:
+        - select.first: estagio_planta
+    restore_value: true
+
+  - platform: template
+    name: "Estágio do Cogumelo"
+    id: estagio_cogumelo
+    options:
+      - "Incubação"
+      - "Formação de Primórdios"
+      - "Frutificação"
+    set_action:
+      then:
+        - select.first: estagio_cogumelo
+    restore_value: true
+
+
+# Definição dos Relés
+switch:
+  - platform: gpio
+    name: "Relé 1 (Umidificador Grow)"
+    id: rele1
+    pin: 12  # Substitua pelo pino correto
+    inverted: true    # Ajuste conforme a lógica do seu relé
+
+  - platform: gpio
+    name: "Relé 2 (Desumidificador Grow)"
+    id: rele2
+    pin: 14  # Substitua pelo pino correto
+    inverted: true
+
+  - platform: gpio
+    name: "Relé 3 (Exaustor Grow)"
+    id: rele3
+    pin:  27 # Substitua pelo pino correto
+    inverted: true 
+
+  - platform: gpio
+    name: "Relé 4 (Umidificador Cogumelario)"
+    id: rele4
+    pin: 26  # Substitua pelo pino correto
+    inverted: true
+
+
+# Sensores binários para controle do VPD
+binary_sensor:
+- platform: template
+  name: "VPD Alto (Acionar Relé 1)" #Quanto menor a umidade maior é o vpd, portanto acionar o umidificador nesse caso
+  id: vpd_alto
+  lambda: |-
+    float vpd = id(vpd_do_ambiente).state;
+    float vpd_max = id(vpd_ideal_maximo).state;
+    return (vpd > vpd_max && !isnan(vpd) && !isnan(vpd_max));
+  on_press: 
+    then:
+      - switch.turn_on: rele1
+      - switch.turn_off: rele2
+  on_release:
+      then:
+        - switch.turn_off: rele1
+
+- platform: template
+  name: "VPD Baixo (Acionar Relé 2)"
+  id: vpd_baixo
+  lambda: |-
+    float vpd = id(vpd_do_ambiente).state;
+    float vpd_min = id(vpd_ideal_minimo).state;
+    return (vpd < vpd_min && !isnan(vpd) && !isnan(vpd_min));
+  on_press: 
+    then:
+      - switch.turn_off: rele1
+      - switch.turn_on: rele2
+  on_release:
+      then:
+        - switch.turn_off: rele2
+
+- platform: template
+  name: "Umidade Baixa (Acionar Relé 4)"
+  id: umidade_baixa
+  lambda: |-
+    float umidade = id(umidade_ambiente_cogu).state;
+    float umidade_min = id(umidade_ideal_minima).state;
+    return (umidade < umidade_min && !isnan(umidade) && !isnan(umidade_min));
+  on_press: 
+    then:
+      - switch.turn_on: rele4
+  on_release:
+      then:
+        - switch.turn_off: rele4
